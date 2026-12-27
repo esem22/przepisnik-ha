@@ -1,0 +1,13 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Przepisnik HA",
+        "description": "Udostępnij lokalny podgląd książki przepisów."
+      }
+    },
+    "abort": {
+      "already_configured": "Przepisnik HA jest już skonfigurowany."
+    }
+  }
+}

@@ -1,0 +1,36 @@
+PRZEPISNIK HA – wersja 0.1.0
+Data: 25.12.2026
+
+PUBLIKACJA NA GITHUBIE
+1. Rozpakuj ZIP na komputerze.
+2. Otwórz https://github.com/esem22/przepisnik-ha.
+3. Wgraj zawartość ZIP, a nie samo archiwum. Kliknij Add file -> Upload files
+   (albo uploading an existing file w pustym repozytorium).
+4. Przeciągnij katalog custom_components i pozostałe pliki oraz zatwierdź Commit changes.
+5. Sprawdź, czy hacs.json jest w katalogu głównym repozytorium,
+   a manifest.json w custom_components/przepisnik.
+6. Repozytorium powinno być publiczne.
+
+INSTALACJA PRZEZ HACS
+1. HACS -> menu z trzema kropkami -> Niestandardowe repozytoria.
+2. Adres: https://github.com/esem22/przepisnik-ha
+   Kategoria: Integracja (Integration).
+3. Dodaj repozytorium i pobierz Przepisnik HA.
+4. Uruchom ponownie HA.
+5. Ustawienia -> Urządzenia i usługi -> Dodaj integrację -> Przepisnik HA.
+6. W menu po lewej: Przepisy -> Importuj JSON -> wybierz kopię z Przepisnika.
+7. Przy ponownym imporcie cała lista w HA będzie zastępowana nową kopią.
+
+HISTORIA
+0.1.0 – pierwsza wersja:
+- panel „Przepisy” w bocznym menu HA, wyłącznie podgląd;
+- import pełnej kopii JSON v1 przez administratora;
+- lokalne przechowywanie danych także po restarcie;
+- kategorie i podkategorie, ulubione, wyszukiwanie;
+- grupy składników i przygotowania, parametry kroków robota, uwagi, źródło;
+- obsługa telefonów i komputerów.
+
+UWAGI
+Zobacz README.md. To pierwsza wersja testowa. Nie wymaga konfiguracji YAML.
+Metadane HACS zostały uzupełnione dla repozytorium esem22/przepisnik-ha.
+Nie wgrywaj prywatnych przepisów JSON na GitHuba.

@@ -1,5 +1,5 @@
-PRZEPISNIK HA – wersja 0.1.0
-Data: 25.12.2026
+PRZEPISNIK HA – wersja 0.1.1
+Data: 29.12.2026
 
 PUBLIKACJA NA GITHUBIE
 1. Rozpakuj ZIP na komputerze.
@@ -11,17 +11,32 @@ PUBLIKACJA NA GITHUBIE
    a manifest.json w custom_components/przepisnik.
 6. Repozytorium powinno być publiczne.
 
-INSTALACJA PRZEZ HACS
-1. HACS -> menu z trzema kropkami -> Niestandardowe repozytoria.
+INSTALACJA PRZEZ MARKETPLACE
+1. Marketplace -> Dodaj z linku.
 2. Adres: https://github.com/esem22/przepisnik-ha
    Kategoria: Integracja (Integration).
-3. Dodaj repozytorium i pobierz Przepisnik HA.
+3. Dodaj repozytorium i zainstaluj lub zaktualizuj Przepisnik HA.
 4. Uruchom ponownie HA.
 5. Ustawienia -> Urządzenia i usługi -> Dodaj integrację -> Przepisnik HA.
 6. W menu po lewej: Przepisy -> Importuj JSON -> wybierz kopię z Przepisnika.
 7. Przy ponownym imporcie cała lista w HA będzie zastępowana nową kopią.
 
+IMPORT Z GITHUBA
+1. Umieść plik JSON w publicznym repozytorium GitHub.
+2. Otwórz plik w GitHubie i skopiuj adres strony lub Raw.
+3. W HA: Przepisy -> Importuj z GitHuba.
+4. Wklej adres i kliknij Pobierz plik.
+5. Sprawdź liczbę przepisów i zatwierdź zastąpienie listy.
+6. Adres ostatniego udanego importu zostaje zapamiętany.
+   Nie publikuj poufnych danych w publicznym repozytorium.
+
 HISTORIA
+0.1.1 – import z GitHuba:
+- import plików publicznych JSON przez adres GitHub lub Raw;
+- sprawdzenie pliku i potwierdzenie liczby przepisów przed zapisem;
+- zapamiętanie adresu ostatniego udanego importu;
+- instrukcje dla wbudowanego Marketplace, który zastąpił HACS.
+
 0.1.0 – pierwsza wersja:
 - panel „Przepisy” w bocznym menu HA, wyłącznie podgląd;
 - import pełnej kopii JSON v1 przez administratora;
@@ -32,5 +47,5 @@ HISTORIA
 
 UWAGI
 Zobacz README.md. To pierwsza wersja testowa. Nie wymaga konfiguracji YAML.
-Metadane HACS zostały uzupełnione dla repozytorium esem22/przepisnik-ha.
-Nie wgrywaj prywatnych przepisów JSON na GitHuba.
+Metadane Marketplace (hacs.json) są uzupełnione dla repozytorium esem22/przepisnik-ha.
+Nie wgrywaj prywatnych przepisów JSON na publiczny GitHub.

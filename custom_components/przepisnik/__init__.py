@@ -5,6 +5,8 @@ from pathlib import Path
 import time
 import uuid
 
+from aiohttp import ClientError
+
 try:
     import probatio as vol
 except ImportError:
@@ -13,6 +15,7 @@ except ImportError:
 from homeassistant.components import frontend, panel_custom, websocket_api
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
 from .const import (
@@ -20,6 +23,7 @@ from .const import (
     STORAGE_KEY, MAX_UPLOAD_BYTES, MAX_CHUNK_BYTES, UPLOAD_TIMEOUT,
 )
 from .recipes import normalize_backup, summarize
+from .github_import import normalize_github_url, download_github_backup
 
 
 class RecipeLibrary:
@@ -29,6 +33,8 @@ class RecipeLibrary:
         self.store = Store(hass, 1, STORAGE_KEY, private=True, atomic_writes=True)
         self.data = {}
         self.uploads = {}
+        self.github_previews = {}
+        self.github_downloads = set()
         self.lock = Lock()
 
     def expire_uploads(self):
@@ -36,6 +42,9 @@ class RecipeLibrary:
         for key in list(self.uploads):
             if now - self.uploads[key]["last"] > UPLOAD_TIMEOUT:
                 del self.uploads[key]
+        for key in list(self.github_previews):
+            if now - self.github_previews[key]["last"] > UPLOAD_TIMEOUT:
+                del self.github_previews[key]
 
     def get_upload(self, connection, upload_id):
         self.expire_uploads()
@@ -51,7 +60,10 @@ async def async_setup(hass: HomeAssistant, config):
     await hass.http.async_register_static_paths([
         StaticPathConfig(PANEL_SCRIPT, str(script), False),
     ])
-    for command in (ws_list, ws_detail, ws_import_start, ws_import_chunk, ws_import_finish, ws_import_cancel):
+    for command in (
+        ws_list, ws_detail, ws_import_start, ws_import_chunk, ws_import_finish, ws_import_cancel,
+        ws_github_preview, ws_github_commit, ws_github_cancel,
+    ):
         websocket_api.async_register_command(hass, command)
     return True
 
@@ -103,7 +115,10 @@ def _current_upload(hass, connection, msg):
 def ws_list(hass, connection, msg):
     library = _library(hass, connection, msg)
     if library is not None:
-        connection.send_result(msg["id"], summarize(library.data))
+        result = summarize(library.data)
+        if connection.user.is_admin:
+            result["github_url"] = library.data.get("github_url", "")
+        connection.send_result(msg["id"], result)
 
 
 @websocket_api.websocket_command({
@@ -183,7 +198,14 @@ async def ws_import_finish(hass, connection, msg):
     except (ValueError, UnicodeError) as err:
         connection.send_error(msg["id"], "invalid_backup", str(err))
         return
+    await _save_library(library, connection, msg, data)
+
+
+async def _save_library(library, connection, msg, data):
+    """Keep the previous library if writing the replacement fails."""
     async with library.lock:
+        if "github_url" not in data and library.data.get("github_url"):
+            data["github_url"] = library.data["github_url"]
         try:
             await library.store.async_save(data)
         except Exception:
@@ -202,4 +224,94 @@ def ws_import_cancel(hass, connection, msg):
     library, upload = _current_upload(hass, connection, msg)
     if upload is not None:
         library.uploads.pop(msg["upload_id"], None)
+        connection.send_result(msg["id"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/github_preview",
+    vol.Required("url"): str,
+})
+@websocket_api.async_response
+async def ws_github_preview(hass, connection, msg):
+    """Fetch and validate a public GitHub backup without replacing anything."""
+    library = _library(hass, connection, msg)
+    if library is None:
+        return
+    try:
+        url = normalize_github_url(msg["url"])
+    except ValueError as err:
+        connection.send_error(msg["id"], "invalid_url", str(err))
+        return
+    library.expire_uploads()
+    user_id = connection.user.id
+    if user_id in library.github_downloads:
+        connection.send_error(msg["id"], "busy", "Pobieranie pliku z GitHuba już trwa.")
+        return
+    for key in list(library.github_previews):
+        if library.github_previews[key]["user"] == user_id:
+            del library.github_previews[key]
+    if len(library.github_previews) + len(library.github_downloads) >= 4:
+        connection.send_error(msg["id"], "busy", "Trwa za dużo importów. Spróbuj później.")
+        return
+    library.github_downloads.add(user_id)
+    try:
+        session = async_get_clientsession(hass)
+        raw = await download_github_backup(session, url)
+        data = await hass.async_add_executor_job(normalize_backup, raw)
+        data["github_url"] = url
+    except (ValueError, UnicodeError) as err:
+        connection.send_error(msg["id"], "invalid_backup", str(err))
+        return
+    except (ClientError, TimeoutError):
+        connection.send_error(msg["id"], "download_failed", "Nie udało się połączyć z GitHubem. Sprawdź dostęp do internetu w HA.")
+        return
+    finally:
+        library.github_downloads.discard(user_id)
+    preview_id = uuid.uuid4().hex
+    library.github_previews[preview_id] = {
+        "user": user_id, "data": data, "last": time.monotonic(),
+    }
+    connection.send_result(msg["id"], {
+        "preview_id": preview_id, "count": len(data["recipes"]), "url": url,
+    })
+
+
+def _github_preview(hass, connection, msg):
+    library = _library(hass, connection, msg)
+    if library is None:
+        return None, None
+    library.expire_uploads()
+    preview = library.github_previews.get(msg["preview_id"])
+    if preview is None or preview["user"] != connection.user.id:
+        connection.send_error(msg["id"], "invalid_preview", "Podgląd importu wygasł lub jest niedostępny.")
+        return library, None
+    return library, preview
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/github_commit",
+    vol.Required("preview_id"): str,
+})
+@websocket_api.async_response
+async def ws_github_commit(hass, connection, msg):
+    """Replace the library only after the administrator has confirmed."""
+    library, preview = _github_preview(hass, connection, msg)
+    if preview is None:
+        return
+    library.github_previews.pop(msg["preview_id"], None)
+    await _save_library(library, connection, msg, preview["data"])
+
+
+@websocket_api.require_admin
+@websocket_api.websocket_command({
+    vol.Required("type"): f"{DOMAIN}/github_cancel",
+    vol.Required("preview_id"): str,
+})
+@callback
+def ws_github_cancel(hass, connection, msg):
+    library, preview = _github_preview(hass, connection, msg)
+    if preview is not None:
+        library.github_previews.pop(msg["preview_id"], None)
         connection.send_result(msg["id"])

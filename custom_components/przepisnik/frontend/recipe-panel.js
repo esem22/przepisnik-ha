@@ -1,4 +1,4 @@
-// Przepisnik HA 0.1.0 — local, read-only recipe viewer.
+// Przepisnik HA 0.1.1 — local, read-only recipe viewer.
 const NS = "przepisnik";
 const LIMIT = 40 * 1024 * 1024;
 const collator = new Intl.Collator("pl", { sensitivity: "base", numeric: true });
@@ -39,6 +39,9 @@ class PrzepisnikPanel extends HTMLElement {
       this.$("menu").hass = value;
       this.$("import").hidden = !value.user?.is_admin;
       this.$("import").disabled = this.importing;
+      this.$("github").hidden = !value.user?.is_admin;
+      this.$("github").disabled = this.importing;
+      if (!value.user?.is_admin) this.$("github-form").hidden = true;
       if (!this.loaded && !this.isLoading && this.isConnected) this.load();
     }
   }
@@ -67,7 +70,7 @@ class PrzepisnikPanel extends HTMLElement {
         *, *:before, *:after {box-sizing:border-box}
         [hidden] {display:none!important}
         .shell {height:100%; display:flex; flex-direction:column; min-height:0}
-        .header {display:flex; align-items:center; gap:12px; min-height:64px; padding:12px 24px;
+        .header {display:flex; align-items:center; gap:12px; min-height:64px; padding:12px 24px; flex-wrap:wrap;
           background:var(--paper); border-bottom:1px solid var(--line); flex:none}
         ha-menu-button {flex:none}
         h1 {margin:0; font-size:24px; font-weight:650; letter-spacing:-.4px}
@@ -79,6 +82,10 @@ class PrzepisnikPanel extends HTMLElement {
         button:focus-visible,select:focus-visible,input:focus-visible {outline:2px solid var(--accent);outline-offset:2px}
         #status {padding:9px 24px; font-size:13px; font-weight:550; background:var(--paper); border-bottom:1px solid var(--line)}
         #status.error {color:var(--error-color,#b00020)}
+        .github-form {background:var(--paper); border-bottom:1px solid var(--line); padding:14px 24px; flex:none}
+        .github-row {display:flex; align-items:center; gap:8px; max-width:1100px; flex-wrap:wrap}
+        .github-row input {min-width:180px; flex:1; width:auto}
+        .github-help {font-size:12px; color:var(--muted); line-height:1.55; margin:7px 0 0}
         .workspace {display:grid; grid-template-columns:minmax(265px,335px) minmax(0,1fr); gap:0;
           max-width:1600px; width:100%; margin:0 auto; flex:1; min-height:0; overflow:hidden}
         .catalog {display:flex; flex-direction:column; min-height:0; padding:20px 16px 16px; border-right:1px solid var(--line); overflow:hidden}
@@ -138,6 +145,7 @@ class PrzepisnikPanel extends HTMLElement {
         @media(max-width:1050px) {.reader{padding:18px}.detail-grid{grid-template-columns:1fr}.section{padding:18px}}
         @media(max-width:720px) {
           .header{padding:10px 12px;gap:7px;min-height:56px} h1{font-size:20px}.button{padding:9px 11px;font-size:13px}
+          .github-form{padding:12px}.github-row input{min-width:100%;width:100%}
           #status{padding:9px 12px}.workspace{display:flex;flex-direction:column;overflow:auto}
           .catalog{padding:14px 12px;flex:1;border:0;overflow:visible}.recipe-list{overflow:visible}
           .filters{grid-template-columns:1fr 1fr}.reader{display:none;overflow:visible;padding:13px 10px 30px}
@@ -153,8 +161,18 @@ class PrzepisnikPanel extends HTMLElement {
           <div class="grow"></div>
           <button class="button" id="refresh" type="button" aria-label="Odśwież listę">Odśwież</button>
           <button class="button primary" id="import" type="button" hidden>Importuj JSON</button>
+          <button class="button primary" id="github" type="button" hidden aria-expanded="false" aria-controls="github-form">Importuj z GitHuba</button>
           <input type="file" id="file" accept=".json,application/json" hidden>
         </header>
+        <form id="github-form" class="github-form" hidden>
+          <label for="github-url">Adres pliku JSON w GitHubie</label>
+          <div class="github-row">
+            <input id="github-url" type="url" required autocomplete="off" spellcheck="false" placeholder="https://github.com/esem22/.../blob/main/przepisy.json">
+            <button type="submit" class="button primary" id="github-submit">Pobierz plik</button>
+            <button type="button" class="button" id="github-close">Anuluj</button>
+          </div>
+          <p class="github-help">Publiczne repozytorium. Możesz wkleić adres pliku na GitHubie lub jego link Raw.</p>
+        </form>
         <div id="status" role="status" hidden></div>
         <div class="workspace" id="workspace">
           <aside class="catalog">
@@ -182,6 +200,12 @@ class PrzepisnikPanel extends HTMLElement {
       }
       this.$("refresh").addEventListener("click", () => this.load(true));
       this.$("import").addEventListener("click", () => this.$("file").click());
+      this.$("github").addEventListener("click", () => this.toggleGitHubForm(this.$("github-form").hidden));
+      this.$("github-close").addEventListener("click", () => this.toggleGitHubForm(false));
+      this.$("github-form").addEventListener("submit", event => {
+        event.preventDefault();
+        this.importGitHub(this.$("github-url").value);
+      });
       this.$("file").addEventListener("change", () => {
         const file = this.$("file").files?.[0];
         this.$("file").value = "";
@@ -198,6 +222,7 @@ class PrzepisnikPanel extends HTMLElement {
       this.$("menu").hass = this._hass;
       this.$("menu").narrow = this._narrow;
       this.$("import").hidden = !this._hass.user?.is_admin;
+      this.$("github").hidden = !this._hass.user?.is_admin;
       if (!this.loaded && !this.isLoading) this.load();
     }
   }
@@ -404,6 +429,70 @@ class PrzepisnikPanel extends HTMLElement {
       root.append(source);
     }
   }
+  toggleGitHubForm(open) {
+    if (this.importing || !this._hass?.user?.is_admin) return;
+    this.$("github-form").hidden = !open;
+    this.$("github").setAttribute("aria-expanded", String(open));
+    if (open) {
+      if (!this.$("github-url").value && this.data.github_url) this.$("github-url").value = this.data.github_url;
+      this.$("github-url").focus();
+    }
+  }
+  setImporting(value) {
+    this.importing = value;
+    for (const id of ["import", "github", "github-submit", "github-url", "github-close"]) {
+      this.$(id).disabled = value;
+    }
+    this.$("refresh").disabled = value || this.isLoading;
+  }
+  confirmImport(count) {
+    const question = count === 0
+      ? "Kopia jest pusta. Czy na pewno usunąć wszystkie przepisy z HA?"
+      : "Zaimportować " + count + " przepisów? Kopia zastąpi całą dotychczasową listę w HA.";
+    return window.confirm(question);
+  }
+  async finishImport(result) {
+    this.selected = "";
+    this.showDetail = false;
+    this.detailToken++;
+    this.$("workspace").classList.remove("detail-open");
+    this.$("search").value = "";
+    this.$("category").value = "";
+    this.$("subcategory").value = "";
+    this.$("favorite").checked = false;
+    const loaded = await this.load();
+    this.status("Zaimportowano " + result.count + " przepisów." + (loaded ? "" : " Użyj Odśwież, aby ponownie wczytać listę."), !loaded);
+  }
+  async importGitHub(url) {
+    if (!this._hass?.user?.is_admin || this.importing) return;
+    this.setImporting(true);
+    let previewId = "";
+    try {
+      this.status("Pobieranie i sprawdzanie pliku z GitHuba…");
+      const preview = await this.ws("github_preview", { url });
+      previewId = preview.preview_id;
+      if (!this.confirmImport(preview.count)) {
+        await this.ws("github_cancel", { preview_id: previewId });
+        previewId = "";
+        this.status("Anulowano import. Dotychczasowe przepisy są bez zmian.");
+        return;
+      }
+      this.status("Zapisywanie przepisów w HA…");
+      const result = await this.ws("github_commit", { preview_id: previewId });
+      previewId = "";
+      this.$("github-url").value = preview.url;
+      this.$("github-form").hidden = true;
+      this.$("github").setAttribute("aria-expanded", "false");
+      await this.finishImport(result);
+    } catch (error) {
+      if (previewId) {
+        try { await this.ws("github_cancel", { preview_id: previewId }); } catch { /* expired */ }
+      }
+      this.status("Nie udało się zaimportować pliku z GitHuba: " + (error?.message || "błąd importu"), true);
+    } finally {
+      this.setImporting(false);
+    }
+  }
   async importBackup(file) {
     if (!this._hass?.user?.is_admin || this.importing) return;
     if (file.size > LIMIT) { this.status("Plik przekracza limit 40 MB.", true); return; }
@@ -415,13 +504,8 @@ class PrzepisnikPanel extends HTMLElement {
     } catch { this.status("Wybierz poprawny plik kopii Przepisnika (JSON, wersja 1).", true); return; }
     const count = parsed.recipes.length;
     parsed = null;
-    const question = count === 0
-      ? "Kopia jest pusta. Czy na pewno usunąć wszystkie przepisy z HA?"
-      : "Zaimportować " + count + " przepisów? Kopia zastąpi całą dotychczasową listę w HA.";
-    if (!window.confirm(question)) return;
-    this.importing = true;
-    this.$("import").disabled = true;
-    this.$("refresh").disabled = true;
+    if (!this.confirmImport(count)) return;
+    this.setImporting(true);
     let id = "";
     try {
       this.status("Rozpoczynanie importu…");
@@ -436,25 +520,14 @@ class PrzepisnikPanel extends HTMLElement {
       this.status("Zapisywanie przepisów w HA…");
       const result = await this.ws("import_finish", { upload_id: id });
       id = "";
-      this.selected = "";
-      this.showDetail = false;
-      this.detailToken++;
-      this.$("workspace").classList.remove("detail-open");
-      this.$("search").value = "";
-      this.$("category").value = "";
-      this.$("subcategory").value = "";
-      this.$("favorite").checked = false;
-      const loaded = await this.load();
-      this.status("Zaimportowano " + result.count + " przepisów." + (loaded ? "" : " Użyj Odśwież, aby ponownie wczytać listę."), !loaded);
+      await this.finishImport(result);
     } catch (error) {
       if (id) {
         try { await this.ws("import_cancel", { upload_id: id }); } catch { /* expired */ }
       }
       this.status("Nie udało się zaimportować kopii: " + (error?.message || "błąd importu"), true);
     } finally {
-      this.importing = false;
-      this.$("import").disabled = false;
-      this.$("refresh").disabled = false;
+      this.setImporting(false);
     }
   }
 }
